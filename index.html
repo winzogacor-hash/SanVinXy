@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>WINZ Panel</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font-family:"Courier New",monospace;font-weight:700;background:#ffe500;color:#000;background-image:radial-gradient(#000 1.2px,transparent 1.2px);background-size:22px 22px;min-height:100vh}
+h1,h2{text-transform:uppercase;margin:0 0 12px}
+.wrap{max-width:900px;margin:0 auto;padding:16px}
+.box{background:#fff;border:4px solid #000;box-shadow:8px 8px 0 #000;padding:16px;margin-bottom:22px}
+.center{min-height:100vh;display:grid;place-items:center;padding:16px}
+.center .box{width:100%;max-width:400px}
+input{width:100%;padding:12px;border:4px solid #000;font:inherit;margin:6px 0 14px;background:#fff}
+input:focus{outline:none;background:#c4f1ff;box-shadow:4px 4px 0 #000}
+button,.btn{display:inline-block;font:inherit;text-transform:uppercase;cursor:pointer;background:#ff5c8a;color:#000;border:4px solid #000;padding:10px 16px;box-shadow:5px 5px 0 #000}
+button:active,.btn:active{transform:translate(5px,5px);box-shadow:none}
+.cy{background:#4de1ff}.gr{background:#7cff6b}.rd{background:#ff4d4d}.wh{background:#fff}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:22px}
+.acts{display:flex;gap:10px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:18px;margin-bottom:22px}
+.stat{border:4px solid #000;box-shadow:6px 6px 0 #000;padding:14px}
+.stat b{display:block;font-size:2.2rem}
+.s1{background:#4de1ff}.s2{background:#ff9de2}.s3{background:#7cff6b}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;border:3px solid #000;padding:8px;margin-bottom:10px;background:#fffbe0;word-break:break-all}
+.row small{display:block;font-weight:400}
+.err{background:#ff4d4d;border:3px solid #000;padding:8px;margin-bottom:12px}
+.logs{max-height:320px;overflow:auto}
+</style></head>
+<body>
+<div id="login" class="center"><div class="box">
+<h1>WINZ Panel</h1><p>Login dulu, bos.</p>
+<div id="lerr" class="err" hidden></div>
+<label for="u">Username</label><input id="u" autocomplete="username" maxlength="50">
+<label for="p">Password</label><input id="p" type="password" autocomplete="current-password" maxlength="100">
+<button id="go" class="gr">Masuk</button>
+</div></div>
+
+<div id="app" class="wrap" hidden>
+<div class="top"><h1>Dashboard WINZ</h1><button id="out" class="rd">Logout</button></div>
+<div class="grid">
+<div class="stat s1">Nomor<b id="sN">0</b></div>
+<div class="stat s2">Log<b id="sL">0</b></div>
+<div class="stat s3">Bot<b id="sB">-</b><button id="tg" class="cy">Toggle</button></div>
+</div>
+<div class="box"><h2>Tambah Nomor WhatsApp</h2>
+<div id="err" class="err" hidden></div>
+<input id="num" placeholder="628123456789" inputmode="numeric" maxlength="20">
+<input id="nm" placeholder="Nama (opsional)" maxlength="40">
+<button id="add" class="gr">Simpan</button></div>
+<div class="box"><h2>Daftar Nomor</h2><div id="nums"></div></div>
+<div class="box"><h2>Log Aktivitas</h2><div id="logs" class="logs"></div></div>
+<div class="box"><h2>Database (Backup)</h2><div class="acts">
+<button id="exp" class="cy">Export JSON</button>
+<label class="btn wh" for="imp">Import JSON</label><input id="imp" type="file" accept="application/json" hidden>
+<button id="clr" class="rd">Hapus Log</button></div></div>
+</div>
+
+<script>
+const HASH='aa2faf485feb2d80ccc4fa6572f2829d2bd899127f5affed9f7a753ed37ec7f6',SALT='winz-v1',MAX=5,LOCK=15*60e3,SES=60*60e3;
+const $=s=>document.querySelector(s),KD='wz_db',KL='wz_lock',KS='wz_ses';
+const empty=()=>({numbers:[],logs:[],bot:'offline'});
+function load(){try{const d=JSON.parse(localStorage.getItem(KD));return d&&Array.isArray(d.numbers)&&Array.isArray(d.logs)?d:empty()}catch{return empty()}}
+let db=load();
+const save=()=>localStorage.setItem(KD,JSON.stringify(db));
+function log(type,msg){db.logs.unshift({t:new Date().toISOString(),type,msg:String(msg).slice(0,200)});db.logs=db.logs.slice(0,300);save()}
+async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+function show(el,msg){el.textContent=msg;el.hidden=false}
+const fmt=t=>new Date(t).toLocaleString('id-ID');
+
+function authed(){const e=+sessionStorage.getItem(KS);return e>Date.now()}
+function route(){if(authed()){$('#login').hidden=true;$('#app').hidden=false;render()}else{sessionStorage.removeItem(KS);$('#app').hidden=true;$('#login').hidden=false}}
+
+async function login(){
+  const err=$('#lerr');err.hidden=true;
+  let L={n:0,until:0};try{L=JSON.parse(localStorage.getItem(KL))||L}catch{}
+  if(L.until>Date.now())return show(err,'Terkunci. Coba lagi '+Math.ceil((L.until-Date.now())/60000)+' menit lagi.');
+  const u=$('#u').value,p=$('#p').value;
+  const h=await sha(SALT+':'+u+':'+p);
+  await new Promise(r=>setTimeout(r,600));
+  if(h===HASH){localStorage.removeItem(KL);sessionStorage.setItem(KS,String(Date.now()+SES));$('#p').value='';log('LOGIN','Login berhasil');route()}
+  else{L.n=(L.n||0)+1;if(L.n>=MAX){L={n:0,until:Date.now()+LOCK};log('TERKUNCI','Terlalu banyak gagal login')}else log('LOGIN_GAGAL','Percobaan '+L.n+'/'+MAX);
+    localStorage.setItem(KL,JSON.stringify(L));show(err,'Username atau password salah')}
+}
+function row(main,sub,btn){const d=document.createElement('div');d.className='row';const w=document.createElement('div');w.append(main);const s=document.createElement('small');s.textContent=sub;w.append(s);d.append(w);if(btn)d.append(btn);return d}
+function render(){
+  $('#sN').textContent=db.numbers.length;$('#sL').textContent=db.logs.length;$('#sB').textContent=db.bot;
+  $('#nums').replaceChildren(...db.numbers.map(n=>{const b=document.createElement('button');b.textContent='Hapus';b.className='rd';
+    b.addEventListener('click',()=>{db.numbers=db.numbers.filter(x=>x.id!==n.id);log('NOMOR_HAPUS',n.number);render()});
+    return row('+'+n.number+(n.name?' ('+n.name+')':''),fmt(n.added),b)}));
+  $('#logs').replaceChildren(...db.logs.slice(0,100).map(l=>row('['+l.type+'] '+l.msg,fmt(l.t))));
+}
+function addNum(){
+  const e=$('#err');e.hidden=true;
+  const num=$('#num').value.replace(/[\s+\-]/g,''),name=$('#nm').value.trim().slice(0,40);
+  if(!/^\d{8,15}$/.test(num))return show(e,'Nomor tidak valid (8-15 digit, format 628xxx)');
+  if(db.numbers.some(n=>n.number===num))return show(e,'Nomor sudah ada');
+  db.numbers.unshift({id:crypto.randomUUID(),number:num,name,added:new Date().toISOString()});
+  log('NOMOR_TAMBAH',num);$('#num').value='';$('#nm').value='';render();
+}
+$('#go').addEventListener('click',login);
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&!$('#login').hidden)login()});
+$('#out').addEventListener('click',()=>{log('LOGOUT','Logout');sessionStorage.removeItem(KS);route()});
+$('#add').addEventListener('click',addNum);
+$('#tg').addEventListener('click',()=>{db.bot=db.bot==='online'?'offline':'online';log('BOT','Status bot: '+db.bot);render()});
+$('#clr').addEventListener('click',()=>{if(confirm('Hapus semua log?')){db.logs=[];log('LOG','Log dibersihkan');render()}});
+$('#exp').addEventListener('click',()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.download='winz-db.json';a.click();URL.revokeObjectURL(a.href)});
+$('#imp').addEventListener('change',async e=>{
+  const f=e.target.files[0];if(!f||f.size>1e6)return;
+  try{const d=JSON.parse(await f.text());
+    if(!Array.isArray(d.numbers))throw 0;
+    db={numbers:d.numbers.filter(n=>n&&/^\d{8,15}$/.test(String(n.number))).map(n=>({id:crypto.randomUUID(),number:String(n.number),name:String(n.name||'').slice(0,40),added:n.added||new Date().toISOString()})),
+        logs:(Array.isArray(d.logs)?d.logs:[]).slice(0,300).map(l=>({t:String(l.t),type:String(l.type).slice(0,30),msg:String(l.msg).slice(0,200)})),bot:'offline'};
+    log('IMPORT','Database diimpor');render()}catch{alert('File tidak valid')}
+  e.target.value='';
+});
+setInterval(()=>{if(!$('#app').hidden&&!authed())route()},15000);
+route();
+</script></body></html>
